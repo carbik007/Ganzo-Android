@@ -1,0 +1,47 @@
+name: Gradle dependency graph
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools"'
+      - name: Record resolved dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p security-reports
+          bash ./gradlew --version | tee security-reports/gradle-version.txt
+          bash ./gradlew --no-daemon --console=plain buildEnvironment :app:buildEnvironment | tee security-reports/build-classpath.txt
+          bash ./gradlew --no-daemon --console=plain :app:dependencies --configuration releaseRuntimeClasspath | tee security-reports/release-runtime.txt
+          bash ./gradlew --no-daemon --console=plain :app:dependencies --configuration debugRuntimeClasspath | tee security-reports/debug-runtime.txt
+          bash ./gradlew --no-daemon --console=plain :app:dependencies | tee security-reports/all-app-configurations.txt
+          bash ./gradlew --no-daemon --console=plain :app:securityResolvedVersions | tee security-reports/selected-security-versions.txt
+      - uses: gradle/actions/dependency-submission@v5
+        with:
+          gradle-version: '8.14.3'
+      - name: Retrieve GitHub dependency graph SBOM
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p security-reports
+          gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" > security-reports/github-sbom.json
+      - name: Upload security diagnostics
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: Ganzo-security-diagnostics
+          path: security-reports/
+          if-no-files-found: warn

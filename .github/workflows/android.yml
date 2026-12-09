@@ -1,0 +1,91 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+      - name: Android Lint
+        run: gradle :app:lintDebug --no-daemon
+      - name: Upload Lint report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: Android-Lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Ganzo-debug
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Build Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Sign Release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/zipalign" -P 16 -f -v 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          mkdir -p release
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out release/Ganzo.apk "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose release/Ganzo.apk
+      - name: Verify APK version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          BADGING=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging release/Ganzo.apk)
+          ACTUAL=$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")
+          EXPECTED="${GITHUB_REF_NAME#v}"
+          echo "APK version: $ACTUAL; expected: $EXPECTED"
+          test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED"
+      - uses: actions/upload-artifact@v5
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: Ganzo-release
+          path: release/Ganzo.apk
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Ganzo-release
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/Ganzo.apk --repo "$GITHUB_REPOSITORY" --title "Ganzo.cz $GITHUB_REF_NAME" --generate-notes
