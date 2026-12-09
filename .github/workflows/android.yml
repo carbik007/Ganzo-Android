@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      publish_release: ${{ steps.release_status.outputs.publish_release }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -40,11 +42,32 @@ jobs:
         with:
           name: Ganzo-debug
           path: app/build/outputs/apk/debug/*.apk
-      - name: Build Release APK
+      - name: Check GitHub Release status
+        id: release_status
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_error=$(mktemp)
+          trap 'rm -f "$release_error"' EXIT
+          if release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" 2>"$release_error"); then
+            if ! jq -e '(.draft | not) and (.prerelease | not) and any(.assets[]; .name == "Ganzo.apk" and .state == "uploaded" and .size > 0)' <<< "$release" >/dev/null; then
+              echo "::error::Release $GITHUB_REF_NAME already exists but does not contain a published Ganzo.apk."
+              exit 1
+            fi
+            echo "Release $GITHUB_REF_NAME already contains Ganzo.apk."
+            echo "publish_release=false" >> "$GITHUB_OUTPUT"
+          elif grep -Fq '(HTTP 404)' "$release_error"; then
+            echo "publish_release=true" >> "$GITHUB_OUTPUT"
+          else
+            cat "$release_error" >&2
+            exit 1
+          fi
+      - name: Build Release APK
+        if: steps.release_status.outputs.publish_release == 'true'
         run: gradle :app:assembleRelease --no-daemon
       - name: Sign Release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.release_status.outputs.publish_release == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -52,6 +75,10 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -e
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo '::error::Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD in repository Actions secrets before publishing a new release.'
+            exit 1
+          fi
           KEYSTORE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$KEYSTORE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
@@ -61,7 +88,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out release/Ganzo.apk "$RUNNER_TEMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose release/Ganzo.apk
       - name: Verify APK version matches tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.release_status.outputs.publish_release == 'true'
         run: |
           BADGING=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging release/Ganzo.apk)
           ACTUAL=$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p")
@@ -69,12 +96,12 @@ jobs:
           echo "APK version: $ACTUAL; expected: $EXPECTED"
           test -n "$ACTUAL" && test "$ACTUAL" = "$EXPECTED"
       - uses: actions/upload-artifact@v5
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.release_status.outputs.publish_release == 'true'
         with:
           name: Ganzo-release
           path: release/Ganzo.apk
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.build.outputs.publish_release == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:
