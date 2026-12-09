@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
@@ -61,7 +62,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var refresh: SwipeRefreshLayout
     private val updateRepo = "carbik007/Ganzo-Android"
     private val checkingUpdate = AtomicBoolean(false)
-    private val currentVersion: String by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0" }
+    private val currentVersion: String by lazy { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1" }
     private val base = "https://ganzo.cz"
     private val lang get() = prefs.getString("language", "cs") ?: "cs"
     private val home get() = "$base/$lang/"
@@ -116,13 +117,22 @@ class MainActivity : AppCompatActivity() {
         splash = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); isClickable = true }
         splash.addView(ImageView(this).apply {
             setImageResource(R.drawable.splash_full)
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }, FrameLayout.LayoutParams(-1, -1))
         logo = ImageView(this).apply {
             setImageResource(R.drawable.logo_ganzo)
-            alpha = 0f; scaleX = 0.82f; scaleY = 0.82f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.BLACK)
+            }
+            clipToOutline = true
+            alpha = 0f
+            scaleX = 0.72f
+            scaleY = 0.72f
+            rotation = -12f
+            translationY = dp(12).toFloat()
         }
-        val size = (112 * resources.displayMetrics.density).toInt()
+        val size = dp(112)
         splash.addView(logo, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
         val menu = ImageButton(this).apply {
             contentDescription = tr("Menu aplikace")
@@ -146,7 +156,15 @@ class MainActivity : AppCompatActivity() {
         hideBars()
         started = SystemClock.uptimeMillis()
         if (prefs.getBoolean("updates", true)) root.postDelayed({ if (!isDestroyed) checkUpdates(false) }, 2000)
-        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(650).start()
+        logo.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .rotation(0f)
+            .translationY(0f)
+            .setInterpolator(DecelerateInterpolator())
+            .setDuration(650)
+            .start()
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.progress = newProgress

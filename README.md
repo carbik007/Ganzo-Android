@@ -2,6 +2,8 @@
 
 Android aplikace e-shopu [Ganzo.cz](https://ganzo.cz/) s WebView. Verze 1.0.0 vychází ze [Zlepšováku.cz 1.3.14](https://github.com/carbik007/Zlepsovak-Android/tree/v1.3.14). Identifikátor `cz.ganzo.webapp` umožňuje instalaci vedle Zlepšováku.
 
+Verze 1.0.1 používá novou ikonu a fotografickou úvodní obrazovku. Při spuštění se ikona plynule zvětší a natočí do své výchozí polohy.
+
 ## Sestavení
 
 Otevřete kořen projektu v Android Studiu s JDK 17 a Android SDK 36. Repozitář obsahuje Gradle Wrapper 8.14.3. Aplikace podporuje Android 6.0 a novější.
@@ -18,7 +20,7 @@ Plnoobrazovkový režim, navigace v e-shopu, sdílení, oblíbené, skenování 
 
 ## Vydávání a aktualizace
 
-Workflow **Android APK** spouští lint a sestavuje debug APK při změnách na větvi `main` a v pull requestech. Tag `v1.0.0` sestaví podepsané `Ganzo.apk`, ověří shodu verze s tagem a zveřejní GitHub Release. Před odesláním tagu přidejte do **Settings → Secrets and variables → Actions** hodnoty `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` a `KEY_PASSWORD`. Pro každé další vydání zvyšte `versionCode` a používejte stejný podpisový klíč Ganzo.cz.
+Workflow **Android APK** spouští lint a sestavuje debug APK při změnách na větvi `main` a v pull requestech. Tag `v1.0.1` sestaví podepsané `Ganzo.apk`, ověří shodu verze s tagem a zveřejní GitHub Release. Před odesláním tagu přidejte do **Settings → Secrets and variables → Actions** hodnoty `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` a `KEY_PASSWORD`. Pro každé další vydání zvyšte `versionCode` a používejte stejný podpisový klíč Ganzo.cz.
 
 Aplikace kontroluje veřejné vydání `carbik007/Ganzo-Android` při spuštění a ručně z menu. Při nalezení novější verze nabídne soubor `Ganzo.apk` z daného vydání. Android potvrdí instalaci běžným systémovým postupem.
 
